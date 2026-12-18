@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-Hans"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="theme-color" content="#fff9f1"><title>For You, My Little Bunny</title><link rel="icon" href="data:,">
+<style id="boot">body{background:#fff9f1;margin:0;color:#735449;font:17px/1.7 system-ui;text-align:center}
+#root{padding:6vw;min-height:95svh;box-sizing:border-box;display:grid;align-content:center;justify-items:center}
+svg{width:55px;filter:drop-shadow(0 4px 0 #9d37342b)}
+button,input{font:inherit;padding:9px 17px;border:1px solid #b74859;border-radius:18px}
+button{background:#b74859;color:white}input{max-width:75vw;margin:0 0 15px}</style></head>
+<body><div id="root"><svg viewBox="0 0 58 55"><path fill="#c94c5a" d="M29 50C-25 18 13 -11 29 12C46 -10 80 18 29 50Z"/></svg>
+<p id="message">小兔子正在翻开绘本……</p>
+<input type="password" placeholder="粘贴完整链接" aria-label="粘贴完整链接" autocomplete="off" hidden>
+<button hidden>再试一次</button></div>
+<script>
+const files=["5c23ca58fa-0.bin","5c23ca58fa-1.bin","5c23ca58fa-2.bin","5c23ca58fa-3.bin","5c23ca58fa-4.bin","5c23ca58fa-5.bin","5c23ca58fa-6.bin"]
+const field=document.querySelector('input'),btn=document.querySelector('button'),msg=document.querySelector('#message')
+async function start(){
+ const token=(field.value.trim()||location.hash).split('#').pop()
+ btn.hidden=field.hidden=true
+ let phase='key'
+ try{
+ if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw Error()
+ const bytes=Uint8Array.from(atob(token.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0))
+ const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt'])
+ phase='network'
+ let n=0
+ msg.textContent='小兔子正在翻开绘本……'
+ const parts=await Promise.all(files.map(async f=>{
+   for(let i=0;i<2;i++){
+    try{
+      const response=await fetch('./'+f,{signal:AbortSignal.timeout(25000)})
+      if(!response.ok)throw Error()
+      const part=await response.arrayBuffer()
+      msg.textContent='小兔子正在翻开绘本…… '+Math.round(100*++n/files.length)+'%'
+      return part
+    }catch(e){if(i)throw e}
+   }
+ }))
+ const buf=new Uint8Array(await new Blob(parts).arrayBuffer())
+ phase='key'
+ const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.slice(0,12)},key,buf.slice(12))
+ phase='browser'
+ const stream=new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))
+ const app=await new Response(stream).json()
+ if(field.value)history.replaceState(history.state,'','#'+token)
+ document.getElementById('boot').textContent=app.css
+ document.getElementById('root').textContent='正在打开绘本……'
+ const script=document.createElement('script')
+ script.type='module'
+ script.textContent=app.js
+ document.body.append(script)
+ }catch{
+ msg.textContent=phase==='key'?'用收到的完整链接打开，记得带上 # 后面的部分。':phase==='network'?'绘本还没载好，换个网络再试一次吧。':'请用新版 Safari 或 Chrome 打开这封信。'
+ field.hidden=phase!=='key'
+ btn.hidden=false
+ }
+}
+btn.onclick=start
+start()
+</script></body></html>
